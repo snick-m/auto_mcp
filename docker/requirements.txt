@@ -1,0 +1,3 @@
+# Keep the v1 FastMCP/SSE interface used by this application.
+mcp==1.26.0
+uvicorn==0.34.3

@@ -1,0 +1,83 @@
+name: auto-mcp
+
+x-ros-environment: &ros-environment
+  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-42}
+  RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
+  ROS_AUTOMATIC_DISCOVERY_RANGE: SUBNET
+
+services:
+  sim:
+    image: auto-mcp-sim:local
+    build:
+      context: .
+      target: sim
+    init: true
+    restart: unless-stopped
+    shm_size: 512m
+    environment:
+      <<: *ros-environment
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      EGL_PLATFORM: surfaceless
+      GZ_PARTITION: auto_mcp
+    networks: [ros]
+    healthcheck:
+      test: [CMD, /entrypoint.sh, python3, /opt/container/wait_for_topics.py, --timeout, "8", /clock, /odom, /scan]
+      interval: 15s
+      timeout: 12s
+      start_period: 90s
+      retries: 6
+
+  runtime:
+    image: auto-mcp-runtime:local
+    build:
+      context: .
+      target: runtime
+    init: true
+    restart: unless-stopped
+    depends_on:
+      sim:
+        condition: service_healthy
+        restart: true
+    environment:
+      <<: *ros-environment
+      AUTOMCP_DISCOVERY_SECONDS: ${AUTOMCP_DISCOVERY_SECONDS:-3}
+    ports:
+      - "127.0.0.1:${MCP_PORT:-5000}:5000"
+    networks: [ros]
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 4
+
+  dev:
+    image: auto-mcp-dev:local
+    build:
+      context: .
+      target: dev
+      args:
+        DEV_UID: ${LOCAL_UID:-1000}
+        DEV_GID: ${LOCAL_GID:-1000}
+    profiles: [dev]
+    init: true
+    tty: true
+    stdin_open: true
+    command: [sleep, infinity]
+    environment:
+      <<: *ros-environment
+    volumes:
+      - .:/workspaces/ros_ws/src/auto_mcp
+      - dev-build:/workspaces/ros_ws/build
+      - dev-install:/workspaces/ros_ws/install
+      - dev-log:/workspaces/ros_ws/log
+    networks: [ros]
+
+networks:
+  ros:
+    driver: bridge
+
+volumes:
+  dev-build:
+  dev-install:
+  dev-log:

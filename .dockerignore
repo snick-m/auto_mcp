@@ -1,0 +1,16 @@
+.git
+.venv
+venv
+.env
+.aws
+.codex
+.agents
+__pycache__
+*.py[cod]
+.pytest_cache
+build
+install
+log
+logs
+dist
+*.egg-info
