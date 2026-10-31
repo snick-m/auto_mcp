@@ -1,0 +1,133 @@
+<?xml version="1.0"?>
+<!-- Self-contained world: no Fuel downloads or external robot assets. -->
+<sdf version="1.9">
+  <world name="auto_mcp">
+    <physics name="physics" type="ignored">
+      <max_step_size>0.002</max_step_size><real_time_factor>1</real_time_factor>
+    </physics>
+    <gravity>0 0 -9.81</gravity>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <light name="sun" type="directional">
+      <pose>0 0 8 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse><specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.5 0.2 -1</direction><cast_shadows>true</cast_shadows>
+    </light>
+    <model name="ground">
+      <static>true</static>
+      <link name="ground">
+        <collision name="ground_collision">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+        </collision>
+        <visual name="ground_visual">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+          <material><ambient>0.55 0.6 0.6 1</ambient><diffuse>0.55 0.6 0.6 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="obstacle">
+      <static>true</static><pose>3 0 0.5 0 0 0</pose>
+      <link name="box">
+        <collision name="box_collision"><geometry><box><size>1 1 1</size></box></geometry></collision>
+        <visual name="box_visual">
+          <geometry><box><size>1 1 1</size></box></geometry>
+          <material><ambient>0.9 0.4 0.15 1</ambient><diffuse>0.9 0.4 0.15 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="north_wall">
+      <static>true</static><pose>0 4 0.5 0 0 0</pose>
+      <link name="wall">
+        <collision name="wall_collision"><geometry><box><size>10 0.2 1</size></box></geometry></collision>
+        <visual name="wall_visual"><geometry><box><size>10 0.2 1</size></box></geometry></visual>
+      </link>
+    </model>
+    <model name="south_wall">
+      <static>true</static><pose>0 -4 0.5 0 0 0</pose>
+      <link name="wall">
+        <collision name="wall_collision"><geometry><box><size>10 0.2 1</size></box></geometry></collision>
+        <visual name="wall_visual"><geometry><box><size>10 0.2 1</size></box></geometry></visual>
+      </link>
+    </model>
+    <model name="rover">
+      <pose>0 0 0.11 0 0 0</pose>
+      <link name="base_link">
+        <pose>-0.02 0 0.06 0 0 0</pose>
+        <inertial>
+          <mass>3</mass><inertia><ixx>0.0261</ixx><iyy>0.0661</iyy><izz>0.085</izz></inertia>
+        </inertial>
+        <collision name="body_collision"><geometry><box><size>0.5 0.3 0.12</size></box></geometry></collision>
+        <visual name="body_visual">
+          <geometry><box><size>0.5 0.3 0.12</size></box></geometry>
+          <material><ambient>0.12 0.4 0.9 1</ambient><diffuse>0.12 0.4 0.9 1</diffuse></material>
+        </visual>
+        <sensor name="lidar" type="gpu_lidar">
+          <pose>0.1 0 0.12 0 0 0</pose><topic>/scan</topic>
+          <gz_frame_id>base_link</gz_frame_id><update_rate>10</update_rate><always_on>true</always_on>
+          <lidar>
+            <scan><horizontal>
+              <samples>360</samples><resolution>1</resolution>
+              <min_angle>-3.14159265</min_angle><max_angle>3.14159265</max_angle>
+            </horizontal></scan>
+            <range><min>0.1</min><max>10</max><resolution>0.01</resolution></range>
+          </lidar>
+        </sensor>
+      </link>
+      <link name="left_wheel">
+        <pose>0.1 0.18 0 1.57079633 0 0</pose>
+        <inertial>
+          <mass>0.2</mass><inertia><ixx>0.000527</ixx><iyy>0.000527</iyy><izz>0.001</izz></inertia>
+        </inertial>
+        <collision name="wheel_collision"><geometry><cylinder><radius>0.1</radius><length>0.04</length></cylinder></geometry></collision>
+        <visual name="wheel_visual">
+          <geometry><cylinder><radius>0.1</radius><length>0.04</length></cylinder></geometry>
+          <material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="right_wheel">
+        <pose>0.1 -0.18 0 1.57079633 0 0</pose>
+        <inertial>
+          <mass>0.2</mass><inertia><ixx>0.000527</ixx><iyy>0.000527</iyy><izz>0.001</izz></inertia>
+        </inertial>
+        <collision name="wheel_collision"><geometry><cylinder><radius>0.1</radius><length>0.04</length></cylinder></geometry></collision>
+        <visual name="wheel_visual">
+          <geometry><cylinder><radius>0.1</radius><length>0.04</length></cylinder></geometry>
+          <material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="caster">
+        <pose>-0.2 0 -0.05 0 0 0</pose>
+        <inertial>
+          <mass>0.05</mass><inertia><ixx>0.00005</ixx><iyy>0.00005</iyy><izz>0.00005</izz></inertia>
+        </inertial>
+        <collision name="caster_collision">
+          <geometry><sphere><radius>0.05</radius></sphere></geometry>
+          <surface><friction><ode><mu>0.001</mu><mu2>0.001</mu2></ode></friction></surface>
+        </collision>
+        <visual name="caster_visual"><geometry><sphere><radius>0.05</radius></sphere></geometry></visual>
+      </link>
+      <joint name="left_wheel_joint" type="revolute">
+        <parent>base_link</parent><child>left_wheel</child>
+        <axis><xyz expressed_in="__model__">0 1 0</xyz></axis>
+      </joint>
+      <joint name="right_wheel_joint" type="revolute">
+        <parent>base_link</parent><child>right_wheel</child>
+        <axis><xyz expressed_in="__model__">0 1 0</xyz></axis>
+      </joint>
+      <joint name="caster_joint" type="ball"><parent>base_link</parent><child>caster</child></joint>
+      <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+        <left_joint>left_wheel_joint</left_joint><right_joint>right_wheel_joint</right_joint>
+        <wheel_separation>0.36</wheel_separation><wheel_radius>0.1</wheel_radius>
+        <odom_publish_frequency>20</odom_publish_frequency>
+        <frame_id>odom</frame_id><child_frame_id>base_link</child_frame_id>
+        <max_linear_velocity>0.5</max_linear_velocity><min_linear_velocity>-0.5</min_linear_velocity>
+        <max_angular_velocity>1</max_angular_velocity><min_angular_velocity>-1</min_angular_velocity>
+        <max_linear_acceleration>0.5</max_linear_acceleration><min_linear_acceleration>-0.5</min_linear_acceleration>
+      </plugin>
+    </model>
+  </world>
+</sdf>
