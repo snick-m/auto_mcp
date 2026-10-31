@@ -1,0 +1,10 @@
+# Use with: docker compose -f compose.yaml -f compose.gpu.yaml up -d
+# Requires the host NVIDIA Container Toolkit; see docs/docker.md.
+services:
+  sim:
+    runtime: nvidia
+    gpus: all
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      LIBGL_ALWAYS_SOFTWARE: "0"
+      NVIDIA_DRIVER_CAPABILITIES: graphics,utility,compute,display

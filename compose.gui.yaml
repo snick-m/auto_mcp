@@ -1,0 +1,11 @@
+# Linux X11 / XWayland GUI. Set DISPLAY and XAUTHORITY before using this file.
+services:
+  sim:
+    environment:
+      SIM_GUI: "1"
+      DISPLAY: ${DISPLAY:?Set DISPLAY for the Gazebo GUI}
+      XAUTHORITY: /tmp/host.xauth
+      QT_X11_NO_MITSHM: "1"
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - ${XAUTHORITY:?Set XAUTHORITY to your X11 authority file}:/tmp/host.xauth:ro
