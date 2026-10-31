@@ -1,4 +1,20 @@
 # Auto MCP ✨🤖
+
+## Docker environment
+
+Run the complete ROS 2 Jazzy / Gazebo Harmonic simulation and MCP server:
+
+```bash
+docker compose up -d --build --wait
+```
+
+Add the optional development container with
+`docker compose --profile dev up -d --build --wait`. Stop it independently with
+`docker compose stop dev`; simulation and the MCP server keep running.
+
+See [the Docker guide](docs/docker.md) for development, NVIDIA acceleration,
+the optional Gazebo GUI, configuration, and end-to-end verification.
+
 This package works as a drop-in MCP Server for any ROS based system.
 Using introspection tools, the `automcp_listener` node picks up the list of topics and their interfaces that are live on the system. It then proceeds to create an SSE over HTTP Transport MCP server at port 5000.
 
