@@ -1,199 +1,143 @@
-import asyncio
-import uvicorn
+"""Expose discovered ROS 2 topics through an MCP SSE server."""
 
-from mcp.server.fastmcp import FastMCP
+import asyncio
+import json
+import os
+import time
 
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rosidl_runtime_py.convert import message_to_yaml
+from rosidl_runtime_py.set_message import set_message_fields
 from rosidl_runtime_py.utilities import get_interface
+from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.responses import JSONResponse
+import uvicorn
 
-app = FastMCP("automcp")
-sse = app.sse_app
-
+app = FastMCP('automcp', transport_security=TransportSecuritySettings(
+    enable_dns_rebinding_protection=True,
+    allowed_hosts=['localhost:*', '127.0.0.1:*', 'runtime:5000'],
+    allowed_origins=[
+        'http://localhost:*', 'http://127.0.0.1:*', 'http://runtime:5000',
+    ],
+))
 topics = {}
 messages = {}
 publishers = {}
-
 node: Node = None
 
 
-@app.resource("automcp://topics", name="Topics", mime_type="application/json")
+@app.resource('automcp://topics', name='Topics', mime_type='application/json')
 async def get_topics() -> str:
-    global node
-
-    node.get_logger().debug(
-        f"Returning list of introspected topics - Count: {len(topics)}"
-    )
-    return topics
+    """Return the discovered topic names and ROS interface types."""
+    return json.dumps(topics)
 
 
-@app.tool(name="get_topic_message")
+@app.tool(name='get_topic_message')
 async def get_message(topic: str) -> str:
-    """
-    Returns the last message received on the specified topic.
-
-    :param topic: The name of the topic.
-    :return: The last message received on the topic.
-    """
-    global node
-    
-    node.get_logger().debug(f"Returning last received message for topic {topic}")
-    return messages.get(topic, "")
+    """Return the latest message as YAML, or an empty string before receipt."""
+    message = messages.get(topic.lstrip('/'))
+    return message_to_yaml(message) if message is not None else ''
 
 
-def run_introspect():
-    """
-    Introspects the ROS2 topics and creates resources for each topic.
-    """
-    global node
+@app.tool(name='send_topic_message')
+async def send_message(topic: str, message: dict) -> str:
+    """Publish a ROS message supplied as nested dictionaries and lists."""
+    topic = topic.lstrip('/')
+    if topic not in publishers:
+        return f'Topic {topic} not found'
+    typed_message = dict_to_msg(message, get_interface(topics[topic]))
+    publishers[topic].publish(typed_message)
+    return f'Message sent to topic {topic}'
 
-    rclpy.init()
-    node = Node("automcp_introspect")
-    node.get_logger().info("Introspecting ROS2 topics...")
 
-    found_topics = node.get_topic_names_and_types()
-    node.get_logger().info(f"Total topics found: {len(found_topics)}")
-    for t in found_topics:
-        try:
-            # Store the topic name and its interface in global topics dict
-            topic_name = t[0][
-                1:
-            ]  # Remove leading slash to stay safe with tool parameter standards (Claude desktop for now)
-            topics[topic_name] = t[1][0]
-        except Exception as e:
-            node.get_logger().error(f"Error: {e}")
+@app.custom_route('/health', methods=['GET'])
+async def health(request):
+    """Report whether the ROS node and HTTP service are running."""
+    ready = node is not None and rclpy.ok()
+    return JSONResponse(
+        {'ready': ready, 'topics': len(topics)}, status_code=200 if ready else 503,
+    )
 
-    rclpy.spin_once(node, timeout_sec=0.1)
-    rclpy.shutdown()
+
+def dict_to_msg(values: dict, msg_type):
+    """Use ROS's conversion for nested messages, arrays, and numeric types."""
+    message = msg_type()
+    set_message_fields(message, values)
+    return message
 
 
 def msg_callback_factory(topic: str):
-    """
-    Callback factory for creating a message callback for a specific topic.
-    Again necessary to avoid late binding issues in the loop.
-
-    :param topic: The name of the topic.
-    :return: A function that sets the message for the topic.
-    """
-
-    def set_message(msg):
-        """
-        Sets the message for the given topic in the global messages dictionary.
-        This function is called whenever a new message is received on the topic.
-
-        :param msg: The message received on the topic.
-        """
-        messages[topic] = msg
-
+    """Capture a distinct topic name for each subscription callback."""
+    def set_message(message):
+        messages[topic] = message
     return set_message
 
 
-async def run_mcp():
-    """
-    Runs the MCP server with the SSE app using Uvicorn.
-    """
-    config = uvicorn.Config(sse, host="0.0.0.0", port=5000, log_level="debug")
-    server = uvicorn.Server(config)
-    await server.serve()
+def run_introspect():
+    """Allow DDS discovery to settle before taking the startup snapshot."""
+    global node
+    rclpy.init()
+    node = Node('auto_mcp')
+    node.get_logger().info('Discovering ROS 2 topics...')
+    deadline = time.monotonic() + float(os.getenv('AUTOMCP_DISCOVERY_SECONDS', '3'))
+    while rclpy.ok() and time.monotonic() < deadline:
+        rclpy.spin_once(node, timeout_sec=0.1)
+    for name, interfaces in node.get_topic_names_and_types():
+        topics[name.lstrip('/')] = interfaces[0]
+    node.get_logger().info(f'Discovered {len(topics)} topics')
 
 
-def dict_to_msg(d: dict, msg_type):
-    msg = msg_type()  # Create empty message instance
-    node.get_logger().debug(f"Converting dict to message type: {msg_type}")
-    types = msg.get_fields_and_field_types()
-
-    for field in types.keys():
-        if field in d:
-            value = d[field]
-
-            # Handle nested messages (e.g., `header.stamp`)
-            if isinstance(value, dict):
-                node.get_logger().debug(f"Nested message found for field: {field}")
-                field_type = types[field].replace(
-                    "/", "/msg/"
-                )
-                node.get_logger().debug(f"Field types: {field_type}")
-                nested = dict_to_msg(value, get_interface(field_type))
-                node.get_logger().debug(f"Setting nested field {field} to value {nested}")
-                setattr(msg, field, nested)
-            else:
-                # Parse value to the correct type
-                if types[field] == "float":
-                    value = float(value)
-                elif types[field] == "int":
-                    value = int(value)
-                elif types[field] == "double":
-                    value = float(value)
-                elif types[field] == "bool":
-                    value = bool(value)
-                elif types[field] == "string":
-                    value = str(value)
-                node.get_logger().debug(f"Setting field {field} of type {types[field]} to value {value}")
-                setattr(msg, field, value)
-    return msg
+def create_topic_endpoints():
+    """Create subscriptions and publishers before opening the MCP endpoint."""
+    for topic, interface in topics.items():
+        try:
+            msg_type = get_interface(interface)
+            node.create_subscription(
+                msg_type, '/' + topic, msg_callback_factory(topic),
+                qos_profile_sensor_data,
+            )
+            publishers[topic] = node.create_publisher(msg_type, '/' + topic, 10)
+        except Exception as exc:
+            node.get_logger().error(f'Cannot expose topic {topic}: {exc}')
 
 
 async def run_listener():
-    """
-    Runs the ROS2 listener node that subscribes to the topics.
-    """
-    global node
-
-    rclpy.init()
-    node = Node("auto_mcp")
-    node.get_logger().set_level(rclpy.logging.LoggingSeverity.DEBUG)
-
-    @app.tool(name="send_topic_message")
-    async def send_message(topic: str, message: dict) -> str:
-        """
-        Sends a message to the specified topic.
-        Exclude any 0 float values from the message no matter where it is.
-
-        :param topic: The name of the topic.
-        :param message: The message to send.
-        :return: A confirmation message.
-        """
-
-        node.get_logger().info(f"Publishers: {publishers}")
-        if topic in publishers:
-            typed_message = get_interface(topics[topic])()
-            typed_message = dict_to_msg(message, get_interface(topics[topic]))
-
-            publishers[topic].publish(typed_message)
-            return f"Message sent to topic {topic}"
-        else:
-            return f"Topic {topic} not found"
-
-    # Create subscriptions for each topic in the global topics dict
-    for t, interface in topics.items():
-        try:
-            node.create_subscription(
-                get_interface(interface), t, msg_callback_factory(t), 10
-            )
-            publishers[t] = node.create_publisher(
-                get_interface(interface), t, 10
-            )  # Create a publisher for the topic
-        except Exception as e:
-            node.get_logger().error(f"Error creating subscription for topic {t}: {e}")
-
-    # Spin the node to keep it alive and process incoming messages
+    """Process ROS callbacks without blocking the HTTP event loop."""
     while rclpy.ok():
-        await asyncio.sleep(0.001)
         rclpy.spin_once(node, timeout_sec=0)
+        await asyncio.sleep(0.001)
 
-    rclpy.shutdown()
+
+async def run_mcp():
+    """Serve the constructed ASGI app alongside the ROS listener."""
+    listener = asyncio.create_task(run_listener())
+    try:
+        config = uvicorn.Config(
+            app.sse_app(), host='0.0.0.0', port=5000, log_level='info',
+        )
+        await uvicorn.Server(config).serve()
+    finally:
+        listener.cancel()
+        await asyncio.gather(listener, return_exceptions=True)
 
 
 def main():
-    """
-    Main function to run the MCP server and the ROS2 listener.
-    """
-    # Run the introspection function to populate topics
-    run_introspect()
+    """Discover topics and run the bridge until shutdown."""
+    try:
+        run_introspect()
+        create_topic_endpoints()
+        asyncio.run(run_mcp())
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if node is not None:
+            node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
-    # Start the MCP server and the listener
-    asyncio.run(asyncio.wait([run_mcp(), run_listener()]))
 
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()
